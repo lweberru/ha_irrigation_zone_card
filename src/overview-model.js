@@ -1,3 +1,4 @@
+import { hasOperationModes, operationMode } from './operation.js';
 import { numeric, valveAction } from './model.js';
 import { controllerModel } from './controller.js';
 
@@ -34,6 +35,8 @@ export function resolveOverview(config, discovery) {
   return result;
 }
 export function overviewModel(config, states, system, discovery) {
+  const modes = hasOperationModes(system?.config);
+  const mode = operationMode(system?.config);
   const info = system?.info;
   const settings = system?.config;
   const allChecks = Array.isArray(info?.skip_preview?.checks) ? info.skip_preview.checks : [];
@@ -51,12 +54,17 @@ export function overviewModel(config, states, system, discovery) {
   if (system?.error || !info || !settings) status = 'unknown';
   else if (settings.irrigation_enabled === false || controller.paused) status = 'paused';
   else if (running) status = 'running';
+  else if (modes && mode === 'calculate') status = 'calculateOnly';
   else if (settings.direct_valve_control_enabled !== true && automation === 'off') status = 'paused';
   else if (settings.direct_valve_control_enabled !== true && config.automation_entity && automation !== 'on') status = 'unknown';
   else if (info.skip_preview?.should_skip === true) status = 'blocked';
   else if (duration === 0) status = 'noDemand';
   else if (duration > 0) status = info.start_trigger_armed === true ? 'scheduled' : 'demand';
-  return {info,settings,checks,rain,forecast,threshold,duration,zoneCount,needed,automation,running,status,
+  const programs = Array.isArray(system?.controller?.programs) ? system.controller.programs : [];
+  const nextProgram = modes ? programs.filter(p=>p.next_start && Number.isFinite(Date.parse(p.next_start))).sort((a,b)=>Date.parse(a.next_start)-Date.parse(b.next_start))[0] : null;
+  const nextStart = modes && mode !== 'water' ? null : modes ? nextProgram?.next_start ?? null : info?.next_irrigation_start;
+  const armed = modes ? !!nextStart : info?.start_trigger_armed;
+  return {modes,mode,nextStart,armed,nextProgram,info,settings,checks,rain,forecast,threshold,duration,zoneCount,needed,automation,running,status,
     rainFill:forecast !== null && threshold > 0 ? Math.min(100,forecast / threshold * 100) : null,
     estimated:info?.durations_estimated === true,
     valveState:states[config.main_valve_entity]?.state,

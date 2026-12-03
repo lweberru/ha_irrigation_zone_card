@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.9.0
+
+- Support Smart Irrigation v2026.12.0's native Calculate and water / Calculate only / Stop everything modes; keep legacy controls on older versions.
+- Block native watering in calculate-only mode, including automatic zone hardware fallbacks; retain stop/close and explicit manual overrides.
+- Use program overview dates/names instead of obsolete main-program triggers.
+- Recognize supply priming and soaking as active native runs.
+- Add regression coverage for mode writes, confirmation, failures, planning, and desktop/mobile controls.
+
+
 ## 0.8.1 — 2026-11-15
 
 - Honor the native master-off setting for Calculate all and the automatic-calculation status; weather updates remain available.

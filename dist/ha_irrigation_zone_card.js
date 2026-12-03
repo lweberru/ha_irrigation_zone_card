@@ -1,4 +1,31 @@
-/* Irrigation Zone Card v0.8.1 | MIT License */
+/* Irrigation Zone Card v0.9.0 | MIT License */
+
+// src/operation.js
+var hasOperationModes = (config) => typeof config?.main_program_converted === "boolean";
+function operationMode(config) {
+  if (!config || typeof config.irrigation_enabled !== "boolean") return "unknown";
+  if (!config.irrigation_enabled) return "off";
+  return config.full_controller === true ? "water" : "calculate";
+}
+function wateringIssue(system) {
+  const config = system?.config;
+  if (!config) return "statusUnknown";
+  if (config.irrigation_enabled === false) return "masterOff";
+  if (hasOperationModes(config) && config.full_controller !== true) return "calculateOnly";
+  if (config.watering_enabled === false) return "calculateOnly";
+  if (typeof config.direct_valve_control_enabled !== "boolean") return "statusUnknown";
+  return config.direct_valve_control_enabled ? null : "enableNative";
+}
+function operationChanges(config, mode) {
+  if (!hasOperationModes(config) || !["off", "water", "calculate"].includes(mode)) return null;
+  if (mode === "off") return { irrigation_enabled: false };
+  if (mode === "water") return { irrigation_enabled: true, watering_enabled: true, full_controller: true };
+  return { irrigation_enabled: true, watering_enabled: true, full_controller: false, direct_valve_control_enabled: false };
+}
+var operationText = {
+  de: { noSchedule: "Kein Programmstart vorgemerkt", stopped: "Berechnung und Bew\xE4sserung gestoppt", title: "Betriebsart", water: "Berechnen und bew\xE4ssern", calculate: "Nur berechnen", off: "Alles stoppen", unknown: "Status unbekannt", note: "Programme und Ventile werden nur bei \u201EBerechnen und bew\xE4ssern\u201C gestartet.", confirmWater: "Berechnen und bew\xE4ssern aktivieren? Smart Irrigation kann Ventile \xF6ffnen und geplante Programme starten.", confirmCalculate: "Auf Nur berechnen wechseln? Laufende native Bew\xE4sserung wird beendet; Berechnungen laufen weiter.", confirmOff: "Alles stoppen? Berechnung und native Bew\xE4sserung werden angehalten.", calculateOnly: "Nur Berechnung aktiv \xB7 native Bew\xE4sserung ist ausgeschaltet." },
+  en: { noSchedule: "No program start scheduled", stopped: "Calculation and watering stopped", title: "Operating mode", water: "Calculate and water", calculate: "Calculate only", off: "Stop everything", unknown: "Status unknown", note: "Programs and valves start only in Calculate and water mode.", confirmWater: "Enable Calculate and water? Smart Irrigation may open valves and start scheduled programs.", confirmCalculate: "Switch to Calculate only? Active native watering stops; calculations continue.", confirmOff: "Stop everything? Calculation and native watering will stop.", calculateOnly: "Calculate only \xB7 native watering is disabled." }
+};
 
 // src/model.js
 var entityKeys = ["entity", "irrigation_needed_entity", "bucket_entity", "water_used_entity", "moisture_entity", "valve_entity", "et_entity", "problem_entity", "irrigate_entity"];
@@ -194,10 +221,8 @@ function irrigateAction(config, states, system, discovery) {
   return config.show_irrigate === true && !irrigateIssue(config, states, system, discovery) && /^button\.[a-z0-9_]+$/.test(entity || "") && state !== void 0 && state !== "unavailable" ? { domain: "button", service: "press", entity } : null;
 }
 function irrigateIssue(config, states, system, discovery) {
-  const enabled = system?.config?.direct_valve_control_enabled;
-  if (typeof enabled !== "boolean") return "statusUnknown";
-  if (!enabled) return "enableNative";
-  if (system?.config?.irrigation_enabled === false) return "masterOff";
+  const issue = wateringIssue(system);
+  if (issue) return issue;
   if (!config.irrigate_entity) return "missingButton";
   if (!states[config.irrigate_entity] || states[config.irrigate_entity].state === "unavailable") return "buttonUnavailable";
   if (config.entity && numeric(states[config.entity]?.state) !== null && numeric(states[config.entity]?.state) <= 0) return "noDemand";
@@ -215,6 +240,7 @@ var irrigateText = {
   de: { masterOff: "Berechnen und Bew\xE4ssern ist zentral ausgeschaltet. Hauptschalter in Smart Irrigation aktivieren.", noDemand: "Kein berechneter Bew\xE4sserungsbedarf \xB7 Dauer 0 s.", now: "Jetzt bew\xE4ssern", all: "Alle Zonen bew\xE4ssern", detail: "Berechneter Lauf \xB7 Smart Irrigation", statusUnknown: "Status der nativen Steuerung noch nicht verf\xFCgbar. Verbindung zu Smart Irrigation pr\xFCfen.", enableNative: "Direkte Ventilsteuerung in Smart Irrigation aktivieren.", missingButton: "Native Steuerung ist aktiv, aber der Bew\xE4sserungsbutton fehlt. Smart-Irrigation-Integration einmal neu laden. Erscheint nur der globale Button, Home Assistant neu starten. Danach das Dashboard aktualisieren.", buttonUnavailable: "Native Steuerung ist aktiv, aber der konfigurierte Bew\xE4sserungsbutton ist nicht verf\xFCgbar. Entit\xE4t und Integration pr\xFCfen.", confirm: "Den berechneten Bew\xE4sserungslauf \xFCber Smart Irrigation starten?", confirmAll: "Die berechneten Bew\xE4sserungsl\xE4ufe aller geeigneten Zonen \xFCber Smart Irrigation starten?" },
   en: { masterOff: "Calculation and watering are disabled centrally. Enable the Smart Irrigation master switch.", noDemand: "No calculated watering needed \xB7 duration 0 s.", now: "Water now", all: "Water all zones", detail: "Calculated run \xB7 Smart Irrigation", statusUnknown: "Native control status is not available yet. Check the Smart Irrigation connection.", enableNative: "Enable direct valve control in Smart Irrigation.", missingButton: "Native control is enabled, but its watering button is missing. Reload the Smart Irrigation integration once. If only the global button appears, restart Home Assistant. Then refresh the dashboard.", buttonUnavailable: "Native control is enabled, but the configured watering button is unavailable. Check the entity and integration.", confirm: "Start the calculated watering run through Smart Irrigation?", confirmAll: "Start calculated watering runs for all eligible zones through Smart Irrigation?" }
 };
+for (const lang of ["de", "en"]) irrigateText[lang].calculateOnly = operationText[lang].calculateOnly;
 
 // src/overview-data.js
 var readers2 = /* @__PURE__ */ new WeakMap();
@@ -529,7 +555,7 @@ function controllerModel(system) {
   const live = system?.controller?.live;
   const programs = Array.isArray(live?.programs) ? live.programs : [];
   const paused = live?.paused === true;
-  const busy = live?.cycle === true || programs.length > 0 || Array.isArray(live?.valves) && live.valves.length > 0;
+  const busy = live?.cycle === true || programs.length > 0 || ["valves", "soaking", "starting"].some((key) => Array.isArray(live?.[key]) && live[key].length > 0);
   return {
     supported,
     live,
@@ -537,7 +563,7 @@ function controllerModel(system) {
     paused,
     busy,
     available: supported && !!live && !system?.controllerError,
-    enabled: system?.config?.irrigation_enabled !== false,
+    enabled: !wateringIssue(system),
     state: !live || system?.controllerError ? "unknown" : paused ? "paused" : busy ? "running" : "idle"
   };
 }
@@ -586,6 +612,8 @@ function resolveOverview(config, discovery) {
   return result;
 }
 function overviewModel(config, states, system, discovery) {
+  const modes = hasOperationModes(system?.config);
+  const mode = operationMode(system?.config);
   const info = system?.info;
   const settings = system?.config;
   const allChecks = Array.isArray(info?.skip_preview?.checks) ? info.skip_preview.checks : [];
@@ -603,12 +631,22 @@ function overviewModel(config, states, system, discovery) {
   if (system?.error || !info || !settings) status = "unknown";
   else if (settings.irrigation_enabled === false || controller.paused) status = "paused";
   else if (running) status = "running";
+  else if (modes && mode === "calculate") status = "calculateOnly";
   else if (settings.direct_valve_control_enabled !== true && automation === "off") status = "paused";
   else if (settings.direct_valve_control_enabled !== true && config.automation_entity && automation !== "on") status = "unknown";
   else if (info.skip_preview?.should_skip === true) status = "blocked";
   else if (duration === 0) status = "noDemand";
   else if (duration > 0) status = info.start_trigger_armed === true ? "scheduled" : "demand";
+  const programs = Array.isArray(system?.controller?.programs) ? system.controller.programs : [];
+  const nextProgram = modes ? programs.filter((p) => p.next_start && Number.isFinite(Date.parse(p.next_start))).sort((a, b) => Date.parse(a.next_start) - Date.parse(b.next_start))[0] : null;
+  const nextStart = modes && mode !== "water" ? null : modes ? nextProgram?.next_start ?? null : info?.next_irrigation_start;
+  const armed = modes ? !!nextStart : info?.start_trigger_armed;
   return {
+    modes,
+    mode,
+    nextStart,
+    armed,
+    nextProgram,
     info,
     settings,
     checks,
@@ -851,9 +889,39 @@ var IrrigationOverviewCard = class extends HTMLElement {
       this._render();
     }
   }
+  async _operationMode(mode) {
+    const config = this._resolved(), current = operationMode(this._system?.config);
+    const changes = operationChanges(this._system?.config, mode);
+    if (this._pending || !config.show_actions || !config.show_master_control || !changes || mode === current || !this._hass.callApi) return;
+    const lang = config.language && config.language !== "auto" ? config.language : this._hass.language;
+    const t = operationText[lang?.startsWith("de") ? "de" : "en"];
+    const message = mode === "water" ? t.confirmWater : mode === "off" ? t.confirmOff : current === "water" ? t.confirmCalculate : null;
+    if (message && config.confirm_native && !window.confirm(message)) {
+      this._render();
+      return;
+    }
+    this._pending = "operation_mode";
+    this._error = "";
+    this._render();
+    try {
+      await this._hass.callApi("POST", "smart_irrigation/config", changes);
+      await this._systemReader?.refresh();
+      if (operationMode(this._system?.config) !== mode) throw new Error(this._t.nativeUnverified);
+    } catch (error) {
+      this._error = `${this._t.error} ${error?.message || ""}`;
+    } finally {
+      this._pending = null;
+      this._render();
+    }
+  }
+  _operationHTML(config, model, lang) {
+    if (!model.modes || !config.show_master_control) return "";
+    const t = operationText[lang?.startsWith("de") ? "de" : "en"];
+    return `<div class="top-control native-control"><span class="top-copy"><label class="top-label" for="operation_mode">${esc(t.title)}</label><select id="operation_mode" style="font:inherit;color:var(--primary-text-color);background:var(--ha-card-background,#fff);padding:10px;border-radius:10px;max-width:100%" ${!config.show_actions || !this._hass.callApi || this._pending || model.mode === "unknown" ? "disabled" : ""}>${model.mode === "unknown" ? `<option value="unknown">${esc(t.unknown)}</option>` : ""}${["water", "calculate", "off"].map((mode) => `<option value="${mode}" ${mode === model.mode ? "selected" : ""}>${esc(t[mode])}</option>`).join("")}</select><span class="top-label">${esc(t.note)}</span></span></div>`;
+  }
   async _nativeControl(config) {
     const current = this._system?.config?.direct_valve_control_enabled;
-    if (!config.show_native_control || this._system?.config?.full_controller === true || typeof current !== "boolean" || !this._hass.callApi) return;
+    if (!config.show_native_control || hasOperationModes(this._system?.config) || this._system?.config?.full_controller === true || typeof current !== "boolean" || !this._hass.callApi) return;
     if (!current && config.confirm_native && !window.confirm(this._t.nativeConfirm)) return;
     this._pending = "native_control";
     this._error = "";
@@ -904,14 +972,15 @@ var IrrigationOverviewCard = class extends HTMLElement {
     const freezeCaption = !rawFreeze ? t.pendingCheck : !freezeEnabled ? t.freezeOff : !freezeValid ? t.freezeUnknown : rawFreeze.skip === true ? t.freezeBlocked : t.noFreeze;
     const checkIcons = { rain_sensor: "mdi:weather-rainy", wind: "mdi:weather-windy", precipitation: "mdi:weather-pouring", soil_moisture: "mdi:sprout", days_between: "mdi:calendar-clock", postponed: "mdi:pause-circle-outline" };
     const checks = m.checks.filter((check) => !["freeze", "precipitation"].includes(check.id));
-    const statusIcon = { blocked: "mdi:shield-alert-outline", running: "mdi:sprinkler", paused: "mdi:pause-circle-outline", unknown: "mdi:help-circle-outline", noDemand: "mdi:check", scheduled: "mdi:calendar-check", demand: "mdi:water-alert" }[m.status];
+    const ot = operationText[lang?.startsWith("de") ? "de" : "en"];
+    const statusIcon = { calculateOnly: "mdi:calculator-variant-outline", blocked: "mdi:shield-alert-outline", running: "mdi:sprinkler", paused: "mdi:pause-circle-outline", unknown: "mdi:help-circle-outline", noDemand: "mdi:check", scheduled: "mdi:calendar-check", demand: "mdi:water-alert" }[m.status];
     const actionButton = (key, label, ico, secondary = false) => `<button id="${key}" data-action="${key}" class="${secondary ? "secondary" : ""}" ${!(key === "native_control" ? nativeSupported : overviewAction(config, this._hass.states, key, this._system)) || this._pending ? "disabled" : ""}>${icon(ico)}${esc(this._pending === key ? t.sending : label)}</button>`;
     const precipitationState = this._hass.states[config.precipitation_switch_entity]?.state;
     const missing = overviewEntityKeys.filter((key) => config[key] && (!this._hass.states[config[key]] || this._hass.states[config[key]].state === "unavailable" || !config[key].startsWith("button.") && this._hass.states[config[key]].state === "unknown"));
     const valveText = { on: t.on, open: t.on, off: t.off, closed: t.off, opening: t.opening, closing: t.closing }[m.valveState] || t.unavailable;
     const native = this._system?.config?.direct_valve_control_enabled;
-    const showNative = config.show_native_control && this._system?.config?.full_controller !== true;
-    const showMaster = config.show_master_control && !!config.irrigation_enabled_entity;
+    const showNative = !m.modes && config.show_native_control && this._system?.config?.full_controller !== true;
+    const showMaster = !m.modes && config.show_master_control && !!config.irrigation_enabled_entity;
     const masterState = this._hass.states[config.irrigation_enabled_entity]?.state;
     const nativeSupported = typeof native === "boolean" && !!this._hass.callApi;
     const topControl = (key, title, state, actionText, symbol, active = false) => {
@@ -922,11 +991,11 @@ var IrrigationOverviewCard = class extends HTMLElement {
     const mainClose = ["turn_off", "close_valve"].includes(mainAction?.service);
     this.shadowRoot.innerHTML = `<style>${styles}${extraStyles}.controller progress{width:100%;accent-color:var(--iz-green);margin-top:8px}.controller-program{margin:12px 0}.controller-actions{grid-template-columns:repeat(3,minmax(0,1fr))}.controller-link{display:inline-block;margin-top:12px;max-width:100%;text-decoration:none}</style><ha-card><div class="wrap">
       <header><div class="zone-icon">${icon(config.icon || "mdi:sprinkler-variant")}</div><div class="heading"><div class="eyebrow">${esc(t.eyebrow)}</div><h2>${esc(config.name || t.title)}</h2></div><button id="refresh" class="more" aria-label="${esc(t.refresh)}" ${!this._systemReader ? "disabled" : ""}>${icon("mdi:refresh")}</button></header>
-      ${showMaster || showNative || config.automation_entity || config.main_valve_entity ? `<div class="top-controls">${showMaster ? topControl("irrigation_enabled_entity", ct.master, masterState === "on" ? ct.on : masterState === "off" ? ct.off : t.unavailable, masterState === "on" ? t.disable : t.enable, "mdi:power", masterState === "on") : ""}${showNative ? topControl("native_control", t.native, native === true ? t.nativeOn : native === false ? t.nativeOff : t.unavailable, native === true ? t.disable : t.enable, "mdi:sprinkler-variant", native === true) : ""}${config.automation_entity ? topControl("automation_entity", config.automation_name || t.automationLabel, m.automation === "off" ? t.paused : m.automation === "on" ? config.automation_name ? t.active : t.automationOn : t.unavailable, m.automation === "on" ? t.pause : t.enable, "mdi:autorenew", m.automation === "on") : ""}${config.main_valve_entity ? topControl("main_valve_entity", t.mainValve, valveText, mainClose ? t.close : t.open, "mdi:pipe-valve", ["on", "open", "opening", "closing"].includes(m.valveState)) : ""}</div>` : ""}
+      ${m.modes && config.show_master_control || showMaster || showNative || config.automation_entity || config.main_valve_entity ? `<div class="top-controls">${this._operationHTML(config, m, lang)}${showMaster ? topControl("irrigation_enabled_entity", ct.master, masterState === "on" ? ct.on : masterState === "off" ? ct.off : t.unavailable, masterState === "on" ? t.disable : t.enable, "mdi:power", masterState === "on") : ""}${showNative ? topControl("native_control", t.native, native === true ? t.nativeOn : native === false ? t.nativeOff : t.unavailable, native === true ? t.disable : t.enable, "mdi:sprinkler-variant", native === true) : ""}${config.automation_entity ? topControl("automation_entity", config.automation_name || t.automationLabel, m.automation === "off" ? t.paused : m.automation === "on" ? config.automation_name ? t.active : t.automationOn : t.unavailable, m.automation === "on" ? t.pause : t.enable, "mdi:autorenew", m.automation === "on") : ""}${config.main_valve_entity ? topControl("main_valve_entity", t.mainValve, valveText, mainClose ? t.close : t.open, "mdi:pipe-valve", ["on", "open", "opening", "closing"].includes(m.valveState)) : ""}</div>` : ""}
       ${config.show_irrigate && config.show_actions ? `<div class="irrigate-control"><button id="irrigate_entity" data-action="irrigate_entity" ${!irrigateAction(config, this._hass.states, this._system, this._discovery) || this._pending ? "disabled" : ""}>${icon("mdi:sprinkler")}<span>${esc(this._pending === "irrigate_entity" ? t.sending : it.all)}<small>${esc(it.detail)}</small></span></button>${!irrigateAction(config, this._hass.states, this._system, this._discovery) ? `<div class="rule-note" role="status">${esc(it[irrigateIssue(config, this._hass.states, this._system, this._discovery)])}</div>` : ""}</div>` : ""}
-      ${m.status === "paused" && config.automation_entity && !showMaster && this._system?.config?.full_controller !== true ? "" : `<div class="system-status ${m.status}" role="status"><div class="symbol">${icon(statusIcon)}</div><strong>${esc(t[m.status])}</strong></div>`}
+      ${m.status === "paused" && config.automation_entity && !showMaster && this._system?.config?.full_controller !== true ? "" : `<div class="system-status ${m.status}" role="status"><div class="symbol">${icon(statusIcon)}</div><strong>${esc(m.modes && m.mode === "off" ? ot.stopped : m.status === "calculateOnly" ? ot.calculateOnly : t[m.status])}</strong></div>`}
       ${this._controllerHTML(config)}
-      <div class="plan"><div class="label">${esc(t.planning)}</div><div class="plan-date">${esc(m.info?.active_start_trigger === "none" ? t.noStart : this._date(m.info?.next_irrigation_start))}</div><div class="plan-note">${esc(m.info?.start_trigger_armed === true ? t.armed : m.info?.start_trigger_armed === false ? t.notArmed : t.unavailable)}</div><div class="totals"><div class="total"><strong>${esc(this._duration(m.duration))}</strong><div class="label">${esc(t.duration)} \xB7 ${esc(m.estimated ? t.estimated : t.calculated)}</div></div><div class="total"><strong>${esc(this._number(m.needed))}<small> ${esc(t.of)} ${esc(this._number(m.zoneCount))}</small></strong><div class="label">${esc(t.zones)}</div></div></div></div>
+      <div class="plan"><div class="label">${esc(t.planning)}</div><div class="plan-date">${esc(m.modes ? m.nextStart ? this._date(m.nextStart) : ot.noSchedule : m.info?.active_start_trigger === "none" ? t.noStart : this._date(m.nextStart))}</div><div class="plan-note">${esc(m.nextStart && m.nextProgram?.name || (m.armed === true ? t.armed : m.armed === false ? t.notArmed : t.unavailable))}</div><div class="totals"><div class="total"><strong>${esc(this._duration(m.duration))}</strong><div class="label">${esc(t.duration)} \xB7 ${esc(m.estimated ? t.estimated : t.calculated)}</div></div><div class="total"><strong>${esc(this._number(m.needed))}<small> ${esc(t.of)} ${esc(this._number(m.zoneCount))}</small></strong><div class="label">${esc(t.zones)}</div></div></div></div>
       <div class="section-label">${esc(t.checks)}</div><div class="frost ${freezeClass}" role="status">${icon("mdi:snowflake")}<div class="frost-copy"><strong>${esc(t.freeze)}</strong><p>${esc(freezeCaption)}</p>${numeric(rawFreeze?.threshold) !== null ? `<p>${esc(t.freezeLimit)} ${esc(this._number(numeric(rawFreeze.threshold)))} ${esc(rawFreeze.unit || "")}</p>` : ""}</div><div class="reading">${esc(freezeValid ? this._number(numeric(rawFreeze.value)) : "\u2014")}<small>${esc(freezeValid ? rawFreeze.unit || "" : "")}</small></div></div>
       ${m.rain ? `<div class="rain"><div class="rain-heading"><div class="label">${esc(t.forecast)}${numeric(m.rain.window_hours) !== null ? ` \xB7 ${esc(this._number(numeric(m.rain.window_hours)))} ${esc(t.hours)}` : ""}</div><strong>${esc(this._number(m.forecast))} <small>mm</small></strong></div><div class="rain-track" role="img" aria-label="${esc(t.forecast + ": " + this._number(m.forecast) + " mm \xB7 " + t.threshold + ": " + this._number(m.threshold) + " mm")}"><div class="rain-fill" style="width:${m.rainFill ?? 0}%"></div></div><div class="rain-limit">${esc(t.threshold)} ${esc(this._number(m.threshold))} mm \xB7 ${esc(m.rain.enabled !== true ? t.disabled : m.rain.available === false ? t.unavailable : m.rain.skip === true ? t.held : m.rain.skip === false ? t.clear : t.unavailable)}</div></div>` : ""}
       <div class="protections">${checks.map((check) => `<div class="check ${check.available === false ? "unknown" : check.skip === true ? "blocking" : ""}"><div class="check-title">${icon(checkIcons[check.id] || "mdi:shield-check-outline")}${esc(t[check.id] || check.id)}</div><div class="check-result">${esc(this._checkDetail(check))}</div></div>`).join("")}</div>
@@ -941,8 +1010,10 @@ var IrrigationOverviewCard = class extends HTMLElement {
       ${m.stale ? `<div class="notice">${esc(t.stale)}</div>` : ""}
       ${missing.length ? `<div class="notice">${esc(t.missing)}: ${missing.map((key) => esc(config[key])).join(", ")}</div>` : ""}
       ${this._error ? `<div role="alert" class="notice error">${esc(this._error)}</div>` : ""}
-      <div class="footnote">${esc(m.settings?.direct_valve_control_enabled === true ? t.direct : m.settings?.direct_valve_control_enabled === false ? t.external : "")} ${esc(t.forecastNote)}</div>
+      <div class="footnote">${esc(m.modes ? ot[m.mode] : m.settings?.direct_valve_control_enabled === true ? t.direct : m.settings?.direct_valve_control_enabled === false ? t.external : "")} ${esc(t.forecastNote)}</div>
     </div></ha-card>`;
+    const modeSelect = this.shadowRoot.querySelector("#operation_mode");
+    if (modeSelect) modeSelect.onchange = () => this._operationMode(modeSelect.value);
     this.shadowRoot.querySelector("#refresh").onclick = () => this._systemReader?.refresh();
     this.shadowRoot.querySelectorAll("[data-action]").forEach((button) => button.onclick = () => this._action(button.dataset.action));
     this.shadowRoot.querySelectorAll("[data-entity]").forEach((button) => button.onclick = () => this._more(button.dataset.entity));
@@ -1010,7 +1081,7 @@ var IrrigationZoneCard = class extends HTMLElement {
   }
   _watchRules() {
     const connection = this._hass?.connection || this._hass;
-    const enabled = this.isConnected && this._config && (hasZone(this._config) && (this._config.show_rules !== false || this._config.show_control && this._resolved()._nativeValve) || this._config.show_irrigate) && this._hass?.callWS;
+    const enabled = this.isConnected && this._config && (hasZone(this._config) && (this._config.show_rules !== false || this._config.show_control) || this._config.show_irrigate) && this._hass?.callWS;
     if (!enabled || connection !== this._systemConnection) {
       this._systemReader?.unsubscribe();
       this._systemReader = null;
@@ -1121,7 +1192,13 @@ var IrrigationZoneCard = class extends HTMLElement {
     }
   }
   _nativeControlIssue(config, model) {
-    if (!config._nativeValve || ["turn_off", "close_valve"].includes(model.action?.service)) return null;
+    if (["turn_off", "close_valve"].includes(model.action?.service)) return null;
+    const managed = config._nativeValve || hasOperationModes(this._system?.config) && hasZone(this._config) && !this._config.valve_entity;
+    if (!managed) return null;
+    if (hasOperationModes(this._system?.config)) {
+      const issue = wateringIssue(this._system);
+      if (issue) return issue;
+    }
     if (this._system?.config?.irrigation_enabled === false) return "masterOff";
     const duration = durationParts(model.main);
     if (duration && duration.value <= 0) return "noDemand";
@@ -1154,7 +1231,7 @@ var IrrigationZoneCard = class extends HTMLElement {
       <header><div class="zone-icon">${icon2(config.icon || "mdi:sprinkler-variant")}</div><div class="heading"><div class="eyebrow">${escape(t.zone)}</div><h2>${escape(name)}</h2></div><button class="more" aria-label="${escape(t.details)}">${icon2("mdi:dots-horizontal")}</button></header>
       ${m.problem === "active" || m.problem === "unknown" ? `<div class="problem-banner ${m.problem}" role="${m.problem === "active" ? "alert" : "status"}"><${config.problem_entity ? "button" : "div"} class="problem-content" ${config.problem_entity ? `data-entity="${escape(config.problem_entity)}"` : ""}>${icon2(m.problem === "active" ? "mdi:alert-circle-outline" : "mdi:help-circle-outline")}<span><strong>${escape(m.problem === "active" ? t.problem : t.problemUnknown)}</strong><span>${escape(m.problem === "active" ? problemText : t.problemUnknownDetail)}</span></span></${config.problem_entity ? "button" : "div"}></div>` : ""}
       <div class="zone-summary"><div class="status ${m.status}" role="status"><span class="dot"></span>${escape(t[m.status])}</div>${config.valve_entity ? `<div class="control" title="${escape(config._nativeValve ? it.detail : t.manual)}">${icon2(m.active ? "mdi:pipe-valve" : "mdi:valve-closed")}<div class="control-copy"><div class="control-title">${escape(config._sharedValve ? t.sharedValve : t.valve)} \xB7 ${escape(valveState)}</div></div>${config.show_control ? `<button id="control" class="${close ? "close" : ""}" ${!this._controlAction(config, m) || this._pending ? "disabled" : ""}>${escape(this._pending ? t.pending : close ? config._nativeValve ? t.stop : t.close : config._nativeValve ? it.now : t.open)}</button>` : ""}</div>` : ""}</div>
-      ${config._nativeValve && config.show_control && !config.show_irrigate && this._nativeControlIssue(config, m) ? `<div class="rule-note" role="status">${escape(it[this._nativeControlIssue(config, m)])}</div>` : ""}
+      ${config.show_control && !config.show_irrigate && this._nativeControlIssue(config, m) ? `<div class="rule-note" role="status">${escape(it[this._nativeControlIssue(config, m)])}</div>` : ""}
       ${config.show_irrigate ? `<div class="irrigate-control"><button id="irrigate" ${!irrigateAction(config, this._hass.states, this._system) || this._pending ? "disabled" : ""}>${icon2("mdi:sprinkler")}<span>${escape(this._pending ? t.pending : it.now)}<small>${escape(it.detail)}</small></span></button>${!irrigateAction(config, this._hass.states, this._system) ? `<div class="rule-note" role="status">${escape(it[irrigateIssue(config, this._hass.states, this._system)])}</div>` : ""}</div>` : ""}
       ${config.moisture_entity || config.bucket_entity ? `<div class="overview">
         ${config.moisture_entity ? `<button class="ring ring-button" data-entity="${escape(config.moisture_entity)}" aria-label="${escape(t.moisture + ": " + this._state(config.moisture_entity))}">

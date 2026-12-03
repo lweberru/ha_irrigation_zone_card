@@ -198,7 +198,7 @@ test('rules show zone values, inherited intervals, backend holds and update afte
   await page.evaluate(async()=>{document.querySelector('irrigation-zone-card')._hass.callWS=async()=>{throw new Error('offline');};await window.discoveryCallbacks.system();});
   await expect(card.locator('.rules')).toContainText('Aktuelle Schutzprüfung nicht verfügbar');
   await expect(card.locator('.rule-holds')).toHaveCount(0);
-  await page.evaluate(()=>document.querySelector('irrigation-zone-card').setConfig({zone:0,show_rules:false}));
+  await page.evaluate(()=>document.querySelector('irrigation-zone-card').setConfig({zone:0,show_rules:false,show_control:false}));
   await expect(card.locator('.rules')).toHaveCount(0);
   expect(await page.evaluate(()=>window.discoveryUnsubs)).toBe(1);
 });
@@ -286,4 +286,22 @@ test('native valve header uses timed integration control, gates zero/master off 
   await expect(card.locator('#control')).toBeEnabled();
   await card.locator('#control').click();
   expect(await page.evaluate(()=>window.demoCalls.at(-1).service)).toBe('close_valve');
+});
+
+test('v2026.12 calculate-only blocks automatic hardware fallback with rules hidden and keeps closing available',async({page})=>{
+  await zoneFixture(page);
+  const card=page.locator('irrigation-zone-card').first();
+  await card.evaluate(card=>{
+    card.setConfig({zone:0,show_control:true,show_rules:false,confirm_open:false});
+    card._system={config:{main_program_converted:true,irrigation_enabled:true,full_controller:false,direct_valve_control_enabled:false}};
+    card._render();
+  });
+  await expect(card.locator('#control')).toBeDisabled();
+  await expect(card.locator('.rule-note')).toContainText('Nur Berechnung');
+  await card.evaluate(card=>card._control());
+  expect(await page.evaluate(()=>window.demoCalls)).toEqual([]);
+  await card.evaluate(card=>{card.hass={...card._hass,states:{...card._hass.states,'valve.vorgarten':{state:'open',attributes:{supported_features:3}}}};});
+  await expect(card.locator('#control')).toBeEnabled();
+  await card.locator('#control').click();
+  expect(await page.evaluate(()=>window.demoCalls.at(-1))).toEqual({domain:'valve',service:'close_valve',data:{entity_id:'valve.vorgarten'}});
 });

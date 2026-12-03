@@ -1,12 +1,13 @@
+import { wateringIssue } from './operation.js';
 // Runtime commands stay with Smart Irrigation; this card owns no timers/queue.
 export function controllerModel(system) {
   const supported = system?.config?.full_controller === true;
   const live = system?.controller?.live;
   const programs = Array.isArray(live?.programs) ? live.programs : [];
   const paused = live?.paused === true;
-  const busy = live?.cycle === true || programs.length > 0 || (Array.isArray(live?.valves) && live.valves.length > 0);
+  const busy = live?.cycle === true || programs.length > 0 || ['valves','soaking','starting'].some(key=>Array.isArray(live?.[key]) && live[key].length > 0);
   return {supported,live,programs,paused,busy,available:supported && !!live && !system?.controllerError,
-    enabled:system?.config?.irrigation_enabled !== false,
+    enabled:!wateringIssue(system),
     state:!live || system?.controllerError ? 'unknown' : paused ? 'paused' : busy ? 'running' : 'idle'};
 }
 export function controllerAction(config,system,key) {

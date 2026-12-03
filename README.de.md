@@ -8,6 +8,14 @@ Seit v0.3.0 enthält dieselbe HACS-Installation zusätzlich **Irrigation Overvie
 
 ![Kartenvorschau](docs/preview-light.png)
 
+## Smart Irrigation v2026.12.0
+
+Ab Kartenversion v0.9.0 zeigt die Übersicht oben die drei nativen Betriebsarten: **Berechnen und bewässern**, **Nur berechnen** und **Alles stoppen**. Die Auswahl verwendet dieselbe Konfigurations-API wie das Integrationspanel. `show_master_control`, `show_actions` und `confirm_native` gelten auch für diese Auswahl. Bewässerung aktivieren, alles stoppen und die Bewässerungsbetriebsart verlassen werden standardmäßig bestätigt.
+
+Bei Nur berechnen bleibt die Berechnung bedienbar, native Bewässerung einschließlich automatisch zugeordneter Zonenventile ist gesperrt. Stoppen/Schließen bleibt möglich. Explizit konfigurierte Hardwareventile bleiben manuell bedienbar. Die Auswahl verändert weder Beobachtungseinstellungen noch Versorgungen oder Programmzeitpläne. Ältere Integrationsversionen behalten den bisherigen Hauptschalter und die direkte Ventilsteuerung.
+
+Nächster Programmstart und Programmname stammen aus der Programmübersicht statt aus dem bisherigen Hauptprogramm-Trigger. Versorgungsvorlauf und Einsickerpausen zählen als aktive Läufe, damit Stoppen verfügbar bleibt. Programme und Zeitpläne werden weiterhin in Smart Irrigation bearbeitet; eigene Automationen oder Timer sind nicht erforderlich.
+
 ## Smart-Irrigation-Controller ab v2026.11.0
 
 Die Übersicht erkennt den nativen Hauptschalter **Berechnen & bewässern** automatisch und platziert ihn ganz oben. Ausschalten stoppt Berechnung und Bewässerung. **Pause** hält dagegen einen bestehenden Lauf vorübergehend an; er lässt sich fortsetzen. Bei aktivem vollständigem Controller entfällt der bisherige Schalter für direkte Ventilsteuerung, weil der Controller diese Einstellung verwaltet.
@@ -56,7 +64,7 @@ Das Repository liefert die fertige Einzeldatei in `dist/ha_irrigation_zone_card.
 
 ### Manuell / lokale Entwicklung
 
-`dist/ha_irrigation_zone_card.js` nach `<HA-Konfigurationsordner>/www/ha_irrigation_zone_card.js` kopieren und `/local/ha_irrigation_zone_card.js?v=0.8.1` als JavaScript-Modul in den Dashboard-Ressourcen registrieren. Bei Updates den Versionsparameter ändern und den Browser neu laden. Keine `.storage`-Dateien bearbeiten.
+`dist/ha_irrigation_zone_card.js` nach `<HA-Konfigurationsordner>/www/ha_irrigation_zone_card.js` kopieren und `/local/ha_irrigation_zone_card.js?v=0.9.0` als JavaScript-Modul in den Dashboard-Ressourcen registrieren. Bei Updates den Versionsparameter ändern und den Browser neu laden. Keine `.storage`-Dateien bearbeiten.
 
 ## Zentrale Karte: Irrigation Overview
 

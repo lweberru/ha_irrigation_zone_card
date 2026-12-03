@@ -10,6 +10,14 @@ Since v0.3.0, the same HACS installation also includes **Irrigation Overview**, 
 
 The screenshots show the German interface. Both cards support English and German and follow your Home Assistant language by default. Use `language: en` to select English explicitly.
 
+## Smart Irrigation v2026.12.0
+
+From card v0.9.0, the overview shows Smart Irrigation's three operating modes at the top: **Calculate and water**, **Calculate only**, and **Stop everything**. It uses the same native configuration API as the integration panel. Existing `show_master_control`, `show_actions`, and `confirm_native` options also govern this selector. Enabling watering, stopping everything, and leaving watering mode are confirmed by default.
+
+Calculate only keeps calculation available and disables native watering, including automatic zone-header controls. Stop/close remains available. Explicit hardware-valve overrides remain manual controls. Changing modes does not change observation settings, supplies, or program schedules. The old master switch and direct-control toggle remain supported on older integration versions.
+
+The next program start and its name now come from the program overview, rather than the obsolete main-program trigger. Supply priming and soaking count as active runs, so native Stop remains available. Program editing and scheduling stay in Smart Irrigation; no local automation or timer is required.
+
 ## Smart Irrigation v2026.11.0 controller
 
 The overview automatically discovers the integration's **Calculate & water** master switch and places it at the top. Switching it off stops calculation and watering; this is separate from **Pause**, which holds an existing run for a limited time and can be resumed. When the full controller is on, the older direct-control toggle is hidden because the controller owns that setting.
@@ -58,7 +66,7 @@ The repository provides the ready-to-use bundle at `dist/ha_irrigation_zone_card
 
 ### Manual installation / local development
 
-Copy `dist/ha_irrigation_zone_card.js` to `<HA configuration directory>/www/ha_irrigation_zone_card.js` and register `/local/ha_irrigation_zone_card.js?v=0.8.1` as a JavaScript module in your dashboard resources. When updating, change the version parameter and reload your browser. Do not edit `.storage` files.
+Copy `dist/ha_irrigation_zone_card.js` to `<HA configuration directory>/www/ha_irrigation_zone_card.js` and register `/local/ha_irrigation_zone_card.js?v=0.9.0` as a JavaScript module in your dashboard resources. When updating, change the version parameter and reload your browser. Do not edit `.storage` files.
 
 ## Central card: Irrigation Overview
 

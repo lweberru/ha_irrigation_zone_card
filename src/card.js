@@ -1,3 +1,4 @@
+import { hasOperationModes, wateringIssue } from './operation.js';
 import { irrigateAction, irrigateIssue, irrigateText } from './irrigate.js';
 import { watchOverview } from './overview-data.js';
 import { zoneRules, ruleLabels } from './rules.js';
@@ -36,7 +37,7 @@ export class IrrigationZoneCard extends HTMLElement {
   }
   _watchRules() {
     const connection = this._hass?.connection || this._hass;
-    const enabled = this.isConnected && this._config && ((hasZone(this._config) && (this._config.show_rules !== false || (this._config.show_control && this._resolved()._nativeValve))) || this._config.show_irrigate) && this._hass?.callWS;
+    const enabled = this.isConnected && this._config && ((hasZone(this._config) && (this._config.show_rules !== false || this._config.show_control)) || this._config.show_irrigate) && this._hass?.callWS;
     if (!enabled || connection !== this._systemConnection) {
       this._systemReader?.unsubscribe(); this._systemReader = null; this._systemConnection = null; this._system = null;
     }
@@ -118,7 +119,10 @@ export class IrrigationZoneCard extends HTMLElement {
     finally { this._pending = false; this._render(); }
   }
   _nativeControlIssue(config,model) {
-    if (!config._nativeValve || ['turn_off','close_valve'].includes(model.action?.service)) return null;
+    if (['turn_off','close_valve'].includes(model.action?.service)) return null;
+    const managed = config._nativeValve || (hasOperationModes(this._system?.config) && hasZone(this._config) && !this._config.valve_entity);
+    if (!managed) return null;
+    if (hasOperationModes(this._system?.config)) { const issue = wateringIssue(this._system); if (issue) return issue; }
     if (this._system?.config?.irrigation_enabled === false) return 'masterOff';
     const duration = durationParts(model.main);
     if (duration && duration.value <= 0) return 'noDemand';
@@ -149,7 +153,7 @@ export class IrrigationZoneCard extends HTMLElement {
       <header><div class="zone-icon">${icon(config.icon || 'mdi:sprinkler-variant')}</div><div class="heading"><div class="eyebrow">${escape(t.zone)}</div><h2>${escape(name)}</h2></div><button class="more" aria-label="${escape(t.details)}">${icon('mdi:dots-horizontal')}</button></header>
       ${m.problem === 'active' || m.problem === 'unknown' ? `<div class="problem-banner ${m.problem}" role="${m.problem === 'active' ? 'alert' : 'status'}"><${config.problem_entity ? 'button' : 'div'} class="problem-content" ${config.problem_entity ? `data-entity="${escape(config.problem_entity)}"` : ''}>${icon(m.problem === 'active' ? 'mdi:alert-circle-outline' : 'mdi:help-circle-outline')}<span><strong>${escape(m.problem === 'active' ? t.problem : t.problemUnknown)}</strong><span>${escape(m.problem === 'active' ? problemText : t.problemUnknownDetail)}</span></span></${config.problem_entity ? 'button' : 'div'}></div>` : ''}
       <div class="zone-summary"><div class="status ${m.status}" role="status"><span class="dot"></span>${escape(t[m.status])}</div>${config.valve_entity ? `<div class="control" title="${escape(config._nativeValve ? it.detail : t.manual)}">${icon(m.active ? 'mdi:pipe-valve' : 'mdi:valve-closed')}<div class="control-copy"><div class="control-title">${escape(config._sharedValve ? t.sharedValve : t.valve)} · ${escape(valveState)}</div></div>${config.show_control ? `<button id="control" class="${close ? 'close' : ''}" ${!this._controlAction(config,m) || this._pending ? 'disabled' : ''}>${escape(this._pending ? t.pending : close ? (config._nativeValve ? t.stop : t.close) : (config._nativeValve ? it.now : t.open))}</button>` : ''}</div>` : ''}</div>
-      ${config._nativeValve && config.show_control && !config.show_irrigate && this._nativeControlIssue(config,m) ? `<div class="rule-note" role="status">${escape(it[this._nativeControlIssue(config,m)])}</div>` : ''}
+      ${config.show_control && !config.show_irrigate && this._nativeControlIssue(config,m) ? `<div class="rule-note" role="status">${escape(it[this._nativeControlIssue(config,m)])}</div>` : ''}
       ${config.show_irrigate ? `<div class="irrigate-control"><button id="irrigate" ${!irrigateAction(config,this._hass.states,this._system) || this._pending ? 'disabled' : ''}>${icon('mdi:sprinkler')}<span>${escape(this._pending ? t.pending : it.now)}<small>${escape(it.detail)}</small></span></button>${!irrigateAction(config,this._hass.states,this._system) ? `<div class="rule-note" role="status">${escape(it[irrigateIssue(config,this._hass.states,this._system)])}</div>` : ''}</div>` : ''}
       ${config.moisture_entity || config.bucket_entity ? `<div class="overview">
         ${config.moisture_entity ? `<button class="ring ring-button" data-entity="${escape(config.moisture_entity)}" aria-label="${escape(t.moisture + ': ' + this._state(config.moisture_entity))}">
